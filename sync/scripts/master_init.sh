@@ -7,50 +7,20 @@ set -euox pipefail
 # This is only relevant for HA clusters with multiple control-plane nodes.
 
 # The load balancer that will be used to access the Kubernetes API server fot HA.
-CONTROL_PLANE_ENDPOINT="192.168.100.10"
+CONTROL_PLANE_ENDPOINT="192.168.100.5"
 
 log() { echo -e "\n>>> $*\n"; }
-
-# bash ./common.sh
-# ---------------------------------------------------------------------------
-# Pull control-plane images
-# ---------------------------------------------------------------------------
-# log "Pre-pulling control-plane images"
-# sudo kubeadm config images pull
-
-log "Importing local control-plane images"
-gzip -d /local_share/k8s-images.tar.gz
-sudo ctr -n k8s.io images import /local_share/k8s-images.tar
 
 # ---------------------------------------------------------------------------
 # kubeadm init
 # ---------------------------------------------------------------------------
 log "Running kubeadm init"
 
-mkdir -p /etc/kubernetes/
-sudo tee /etc/kubernetes/resolv.conf << EOF
-nameserver ${CONTROL_PLANE_ENDPOINT}
-nameserver 8.8.8.8
-EOF
-
 sudo kubeadm init \
-  --config=/local_share/kubeadm-config.yaml \
+  --config=/vagrant/configs/kubeadm-config.yaml \
+  --upload-certs \
   --v=10 \
   | sudo tee ./kubeadm-init.log
-
-  # --pod-network-cidr="172.16.0.0/16" \
-  # --image-repository registry.k8s.io \
-  # --control-plane-endpoint="${CONTROL_PLANE_ENDPOINT}" \
-  # --apiserver-advertise-address="${CONTROL_PLANE_ENDPOINT}" \
-
-# ---------------------------------------------------------------------------
-# kubectl access for the current user
-# ---------------------------------------------------------------------------
-log "Configuring kubectl access"
-
-mkdir -p "$HOME/.kube"
-sudo cp -i /etc/kubernetes/admin.conf "$HOME/.kube/config"
-sudo chown "$(id -u)":"$(id -g)" "$HOME/.kube/config"
 
 # ---------------------------------------------------------------------------
 # Install Calico CNI, patched to match 172.16.0.0/16
@@ -58,11 +28,26 @@ sudo chown "$(id -u)":"$(id -g)" "$HOME/.kube/config"
 
 # Verify the substitution actually landed before applying
 
-kubectl create -f /local_share/calico.yaml
+kubectl create -f /vagrant/configs/calico.yaml
 
+# ---------------------------------------------------------------------------
+# Install and configure kubectl access for the vagrant user
+# ---------------------------------------------------------------------------
+log "Configuring kubectl access"
+sudo install -o root -g root -m 0755 /vagrant/sources/kubectl /usr/local/bin/kubectl
+
+# mkdir ".kube"
+# sudo cp -i /etc/kubernetes/admin.conf ".kube/config"
+# sudo chown "$(id -u)":"$(id -g)" ".kube/config"
+
+mkdir -p /home/vagrant/.kube
+cp /etc/kubernetes/admin.conf /home/vagrant/.kube/config
+chown -R vagrant:vagrant /home/vagrant/.kube
 # ---------------------------------------------------------------------------
 # Get nodes Ready
 # ---------------------------------------------------------------------------
+
+sudo install -o root -g root -m 0755 /vagrant/sources/kubectl /usr/local/bin/kubectl
 kubectl get nodes
 kubectl get pods -A
 
